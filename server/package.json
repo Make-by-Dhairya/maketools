@@ -1,0 +1,16 @@
+{
+  "name": "maketools-api",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "firebase-admin": "^14.7.0"
+  }
+}
