@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 test('login, write-only keys, lockout', async () => {
   const data = {};
   const store = {
+    list: async () => Object.keys(data),
     get: async (s) => data[s] || {},
     set: async (s, n, e) => { data[s] = { ...data[s] }; if (e) data[s][n] = e; else delete data[s][n]; },
   };
@@ -18,7 +19,10 @@ test('login, write-only keys, lockout', async () => {
     const saved = await (await post('/api/keys', { site: 'makeai', name: 'GEMINI_API_KEY', value: 'secret-value-1234' }, token)).text();
     assert.ok(saved.includes('1234') && !saved.includes('secret-value'));
     assert.equal((await post('/api/keys', { site: '__proto__', name: 'x', value: 'y' }, token)).status, 400);
-    assert.equal((await post('/api/keys', { site: 'makeai', name: 'R2_SECRET_ACCESS_KEY', value: 'y' }, token)).status, 400);
+    assert.equal((await post('/api/keys', { site: 'pagecraft', name: 'GEMINI_API_KEY', value: 'y' }, token)).status, 400);
+    assert.equal((await post('/api/keys', { site: 'makeai', name: 'R2_ENDPOINT', value: 'y' }, token)).status, 400);
+    const added = await (await post('/api/keys', { site: 'makenew', name: 'NEW_API_KEY', value: 'y' }, token)).json();
+    assert.equal(added.makenew[0].name, 'NEW_API_KEY');
     await post('/api/keys', { site: 'makeai', name: 'GEMINI_API_KEY', remove: true }, token);
     assert.equal(data.makeai.GEMINI_API_KEY, undefined);
     for (let i = 0; i < 5; i++) assert.equal((await post('/api/login', { password: 'no' })).status, 401);

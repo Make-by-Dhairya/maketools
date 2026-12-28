@@ -33,6 +33,15 @@ try{var c=localStorage.getItem('make_theme');if(c==='dark'||(c!=='light'&&matchM
 <button>Sign in</button>
 </form>
 <main id="keys" hidden></main>
+<section id="addBox" hidden>
+<h2>Add site or key</h2>
+<form id="add">
+<input id="site" placeholder="Site, e.g. makeconvert" pattern="make[a-z0-9\-]{1,30}" autocapitalize="none" autocomplete="off" aria-label="Site" required>
+<input id="name" placeholder="Key name, e.g. GEMINI_API_KEY" autocapitalize="characters" autocomplete="off" aria-label="Key name" required>
+<input id="value" type="password" placeholder="Key" autocomplete="off" aria-label="Key" required>
+<button>Add</button>
+</form>
+</section>
 <script>
 // Change this if Render gives the service a different address.
 var API='https://maketools-api.onrender.com';
@@ -41,7 +50,7 @@ function say(t){$('msg').textContent=t}
 function call(path,body){
   return fetch(API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){
-    if(!r.ok){if(r.status===401){$('keys').hidden=true;$('login').hidden=false}throw new Error(j.error)}
+    if(!r.ok){if(r.status===401){$('keys').hidden=true;$('addBox').hidden=true;$('login').hidden=false}throw new Error(j.error)}
     return j})});
 }
 function el(tag,text,parent){var e=document.createElement(tag);if(text)e.textContent=text;if(parent)parent.appendChild(e);return e}
@@ -60,9 +69,10 @@ function draw(data){
         d.onclick=function(){if(confirm('Remove '+k.name+' for '+site+'?'))send({site:site,name:k.name,remove:true},'Removed')}}
     });
   });
-  $('keys').hidden=false;$('login').hidden=true;
+  $('keys').hidden=false;$('addBox').hidden=false;$('login').hidden=true;
 }
-function send(body,done){say('Working...');call('/api/keys',body).then(function(d){draw(d);say(done)}).catch(function(e){say(e.message)})}
+function send(body,done){say('Working...');return call('/api/keys',body).then(function(d){draw(d);say(done);return true}).catch(function(e){say(e.message)})}
+$('add').onsubmit=function(e){e.preventDefault();send({site:$('site').value.trim().toLowerCase(),name:$('name').value.trim().toUpperCase(),value:$('value').value},'Added').then(function(ok){if(ok)$('add').reset()})};
 $('login').onsubmit=function(e){
   e.preventDefault();say('Signing in. The server may take a minute to wake up.');
   call('/api/login',{password:$('pw').value}).then(function(j){token=j.token;$('pw').value='';return call('/api/keys')})

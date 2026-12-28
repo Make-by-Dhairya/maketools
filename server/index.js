@@ -8,6 +8,7 @@ initializeApp({ credential: cert(JSON.parse(raw.trim().startsWith('{') ? raw : B
 const col = getFirestore().collection('make_config');
 
 const store = {
+  list: async () => (await col.listDocuments()).map((d) => d.id),
   get: async (site) => (await col.doc(site).get()).data() || {},
   set: (site, name, entry) => col.doc(site).set({ [name]: entry ?? FieldValue.delete() }, { merge: true }),
 };

@@ -1,7 +1,10 @@
 import express from 'express';
 import crypto from 'node:crypto';
 
-// Only these names can be written. Endpoints and bucket names stay in each server's env.
+// Built-in rows. More can be added for Make sites, but only for secret-type names,
+// so endpoints and bucket names stay in each server's env.
+const SITE_RE = /^make[a-z0-9-]{1,30}$/;
+const NAME_RE = /^[A-Z][A-Z0-9_]{0,50}_(KEY|KEY_ID|SECRET|TOKEN)$/;
 export const SITES = {
   makeqr: ['GEMINI_API_KEY', 'SAFE_BROWSING_API_KEY'],
   makeai: ['GEMINI_API_KEY'],
@@ -10,7 +13,7 @@ export const SITES = {
 const SESSION_MS = 30 * 60e3;
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
-// store: { get(site) -> {NAME: {value, updatedAt}}, set(site, name, entry|null) }
+// store: { list() -> [site], get(site) -> {NAME: {value, updatedAt}}, set(site, name, entry|null) }
 export function createApp({ password, origins, store, now = Date.now }) {
   const app = express();
   const sessions = new Map();
@@ -52,13 +55,18 @@ export function createApp({ password, origins, store, now = Date.now }) {
   };
 
   // Keys are write-only: only status and the last 4 characters ever leave the server.
-  const status = async () => Object.fromEntries(await Promise.all(Object.entries(SITES).map(async ([site, names]) => {
-    const saved = await store.get(site);
-    return [site, names.map((name) => {
-      const e = saved[name];
-      return { name, set: !!e, last4: e && e.value.length >= 12 ? e.value.slice(-4) : '', updatedAt: e?.updatedAt ?? null };
-    })];
-  })));
+  const status = async () => {
+    const ids = [...new Set([...Object.keys(SITES), ...(await store.list()).filter((s) => SITE_RE.test(s))])];
+    const rows = await Promise.all(ids.map(async (site) => {
+      const saved = await store.get(site);
+      const names = [...new Set([...(SITES[site] || []), ...Object.keys(saved).filter((n) => NAME_RE.test(n))])];
+      return [site, names.map((name) => {
+        const e = saved[name];
+        return { name, set: !!e, last4: e && e.value.length >= 12 ? e.value.slice(-4) : '', updatedAt: e?.updatedAt ?? null };
+      })];
+    }));
+    return Object.fromEntries(rows.filter(([, names]) => names.length));
+  };
   const wrap = (fn) => (req, res) => fn(req, res).catch((err) => {
     console.error('Store error:', err.code || err.name);
     res.status(500).json({ error: 'Could not reach the database.' });
@@ -68,7 +76,9 @@ export function createApp({ password, origins, store, now = Date.now }) {
 
   app.post('/api/keys', auth, wrap(async (req, res) => {
     const { site, name, value, remove } = req.body || {};
-    if (!Object.hasOwn(SITES, site) || !SITES[site].includes(name)) return res.status(400).json({ error: 'Unknown key.' });
+    if (typeof site !== 'string' || typeof name !== 'string' || !SITE_RE.test(site) || !NAME_RE.test(name)) {
+      return res.status(400).json({ error: 'Site must start with "make". Key name must end in _KEY, _KEY_ID, _SECRET or _TOKEN.' });
+    }
     const v = typeof value === 'string' ? value.trim() : '';
     if (!remove && (!v || v.length > 500 || /\s/.test(v))) return res.status(400).json({ error: 'Enter a key without spaces.' });
     await store.set(site, name, remove ? null : { value: v, updatedAt: new Date(now()).toISOString() });
