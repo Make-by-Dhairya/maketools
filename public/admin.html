@@ -15,6 +15,7 @@ section,form#login{background:var(--surface);border:1px solid var(--border);bord
 h2{font-size:1.1rem;margin:0 0 8px}
 label{display:block;font:600 .8rem ui-monospace,monospace;margin-top:12px}
 small,#msg{color:var(--muted)}
+select,textarea{width:100%;margin:6px 0;padding:10px;border-radius:12px;border:1px solid var(--border);background:var(--page);color:var(--text);font:.85rem/1.5 ui-monospace,monospace}
 input{width:100%;height:42px;padding:0 12px;margin:6px 0;border-radius:12px;border:1px solid var(--border);background:var(--page);color:var(--text)}
 button{height:38px;padding:0 16px;border:0;border-radius:12px;background:#4f46e5;color:#fff;font-weight:600;cursor:pointer}
 button.alt{background:none;color:var(--muted);border:1px solid var(--border)}
@@ -42,6 +43,12 @@ try{var c=localStorage.getItem('make_theme');if(c==='dark'||(c!=='light'&&matchM
 <button>Add</button>
 </form>
 </section>
+<section id="promptBox" hidden>
+<h2>Setup prompt</h2>
+<select id="pick" aria-label="Site"></select>
+<textarea id="prompt" readonly rows="12" aria-label="Prompt"></textarea>
+<button id="copy" type="button">Copy prompt</button>
+</section>
 <script>
 // Change this if Render gives the service a different address.
 var API='https://maketools-api.onrender.com';
@@ -50,12 +57,13 @@ function say(t){$('msg').textContent=t}
 function call(path,body){
   return fetch(API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){
-    if(!r.ok){if(r.status===401){$('keys').hidden=true;$('addBox').hidden=true;$('login').hidden=false}throw new Error(j.error)}
+    if(!r.ok){if(r.status===401){$('keys').hidden=true;$('addBox').hidden=true;$('promptBox').hidden=true;$('login').hidden=false}throw new Error(j.error)}
     return j})});
 }
 function el(tag,text,parent){var e=document.createElement(tag);if(text)e.textContent=text;if(parent)parent.appendChild(e);return e}
 function draw(data){
   $('keys').textContent='';
+  fillPrompts(data);
   Object.keys(data).forEach(function(site){
     var box=el('section','',$('keys'));el('h2',site,box);
     data[site].forEach(function(k){
@@ -71,6 +79,27 @@ function draw(data){
   });
   $('keys').hidden=false;$('addBox').hidden=false;$('login').hidden=true;
 }
+var SITES=['makeqr','makeai','maketransfer','makeconvert','makecompress'],latest={};
+function promptFor(site){
+  if(site==='makecompress')return 'MakeCompress is a static site with no server, so it must not read API keys: anything in the browser is public. Change nothing. If a feature ever needs a secret key, first propose a small server for it and wait for my OK.';
+  var names=(latest[site]||[]).map(function(k){return k.name});
+  return 'In this repo ('+site+'), read API keys set in the Make admin portal.\n\n'+
+  '- Source: Firestore document make_config/'+site+' in project makebytechd, using the Admin SDK only. Each field is KEY_NAME: {value, updatedAt}.\n'+
+  '- Keys: '+(names.length?names.join(', '):'none yet. Add the reader so later keys work by name')+'.\n'+
+  '- Fall back to the env var of the same name if the document or field is missing.\n'+
+  '- Refresh every 60 seconds and rebuild any client whose key changed.\n'+
+  '- Use the FIREBASE_SERVICE_ACCOUNT env var; set up the Admin SDK on the server if it is missing.\n'+
+  '- Never log keys or send them to the browser. Add no admin page and no Firestore rule for make_config.\n\n'+
+  'Run the build and tests, then show me the changes.';
+}
+function showPrompt(){$('prompt').value=promptFor($('pick').value)}
+function fillPrompts(data){
+  latest=data;var cur=$('pick').value;$('pick').textContent='';
+  SITES.concat(Object.keys(data).filter(function(s){return SITES.indexOf(s)<0})).forEach(function(s){el('option',s,$('pick'))});
+  if(cur)$('pick').value=cur;showPrompt();$('promptBox').hidden=false;
+}
+$('pick').onchange=showPrompt;
+$('copy').onclick=function(){navigator.clipboard.writeText($('prompt').value).then(function(){say('Prompt copied')},function(){$('prompt').select();say('Press and hold to copy')})};
 function send(body,done){say('Working...');return call('/api/keys',body).then(function(d){draw(d);say(done);return true}).catch(function(e){say(e.message)})}
 $('add').onsubmit=function(e){e.preventDefault();send({site:$('site').value.trim().toLowerCase(),name:$('name').value.trim().toUpperCase(),value:$('value').value},'Added').then(function(ok){if(ok)$('add').reset()})};
 $('login').onsubmit=function(e){
