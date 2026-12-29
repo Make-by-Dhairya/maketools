@@ -10,11 +10,19 @@ export const SITES = {
   makeai: ['GEMINI_API_KEY'],
   maketransfer: ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'VIRUSTOTAL_API_KEY'],
 };
+// Server addresses the portal can check. Only Make hosts are ever requested.
+export const URLS = {
+  makeqr: 'https://makeqr-dg85.onrender.com',
+  makeai: 'https://makeai-api.onrender.com',
+  maketransfer: 'https://maketranfer-tkpl.onrender.com',
+  makeconvert: 'https://makeconvert-api.onrender.com',
+};
+const HOST_RE = /^make[a-z0-9-]*\.(onrender\.com|web\.app)$/;
 const SESSION_MS = 30 * 60e3;
 const hash = (s) => crypto.createHash('sha256').update(String(s)).digest();
 
 // store: { list() -> [site], get(site) -> {NAME: {value, updatedAt}}, set(site, name, entry|null) }
-export function createApp({ password, origins, store, now = Date.now }) {
+export function createApp({ password, origins, store, now = Date.now, fetchImpl = fetch }) {
   const app = express();
   const sessions = new Map();
   let fails = [];
@@ -83,6 +91,43 @@ export function createApp({ password, origins, store, now = Date.now }) {
     if (!remove && (!v || v.length > 500 || /\s/.test(v))) return res.status(400).json({ error: 'Enter a key without spaces.' });
     await store.set(site, name, remove ? null : { value: v, updatedAt: new Date(now()).toISOString() });
     res.json(await status());
+  }));
+
+  const urlFor = async (site) => (await store.get(site))._url?.value || URLS[site] || '';
+  const sites = async () => {
+    const ids = [...new Set([...Object.keys(URLS), ...(await store.list()).filter((s) => SITE_RE.test(s) && s !== 'makecompress')])];
+    return Promise.all(ids.map(async (site) => ({ site, url: await urlFor(site) })));
+  };
+
+  app.get('/api/sites', auth, wrap(async (req, res) => res.json(await sites())));
+
+  app.post('/api/url', auth, wrap(async (req, res) => {
+    const { site, url } = req.body || {};
+    let u;
+    try { u = new URL(url); } catch { u = null; }
+    if (typeof site !== 'string' || !SITE_RE.test(site) || u?.protocol !== 'https:' || u.port || !HOST_RE.test(u.hostname)) {
+      return res.status(400).json({ error: 'Use an https://make….onrender.com or https://make….web.app address.' });
+    }
+    await store.set(site, '_url', { value: u.origin, updatedAt: new Date(now()).toISOString() });
+    res.json(await sites());
+  }));
+
+  // Asks a site which keys it has loaded. It reports names and sources, never values.
+  app.post('/api/ping', auth, wrap(async (req, res) => {
+    const site = req.body?.site;
+    if (typeof site !== 'string' || !SITE_RE.test(site)) return res.status(400).json({ error: 'Unknown site.' });
+    const url = await urlFor(site);
+    if (!url) return res.status(400).json({ error: 'Save a server address first.' });
+    let reply;
+    try {
+      reply = await fetchImpl(`${url}/api/config-status`, { redirect: 'error', signal: AbortSignal.timeout(75000) });
+    } catch {
+      return res.json({ state: 'unreachable' });
+    }
+    const body = await reply.json().catch(() => null);
+    if (!reply.ok || !body?.keys || typeof body.keys !== 'object') return res.json({ state: 'not-set-up' });
+    const keys = Object.entries(body.keys).filter(([n, v]) => NAME_RE.test(n) && ['portal', 'env', 'missing'].includes(v)).slice(0, 20);
+    res.json({ state: 'ok', keys: Object.fromEntries(keys) });
   }));
 
   return app;

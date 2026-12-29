@@ -29,3 +29,24 @@ test('login, write-only keys, lockout', async () => {
     assert.equal((await post('/api/login', { password: 'test-password' })).status, 429);
   } finally { srv.close(); }
 });
+
+test('website address and key check', async () => {
+  const data = {}, asked = [];
+  const store = { list: async () => Object.keys(data), get: async (s) => data[s] || {}, set: async (s, n, e) => { data[s] = { ...data[s], [n]: e }; } };
+  const fetchImpl = async (u) => { asked.push(u); return Response.json({ keys: { GEMINI_API_KEY: 'portal', OTHER_KEY: 'leaked-value' } }); };
+  const srv = createApp({ password: 'test-password', origins: [], store, fetchImpl }).listen(0);
+  const url = `http://127.0.0.1:${srv.address().port}`;
+  const post = (p, body, token) => fetch(url + p, { method: 'POST', body: JSON.stringify(body),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` } });
+  try {
+    assert.equal((await post('/api/ping', { site: 'makeai' })).status, 401);
+    const { token } = await (await post('/api/login', { password: 'test-password' })).json();
+    for (const bad of ['http://makeai-api.onrender.com', 'https://evil.com', 'https://makeai.onrender.com.evil.com', 'https://127.0.0.1']) {
+      assert.equal((await post('/api/url', { site: 'makeai', url: bad }, token)).status, 400, bad);
+    }
+    await post('/api/url', { site: 'makeai', url: 'https://makeai-two.onrender.com/path' }, token);
+    const res = await (await post('/api/ping', { site: 'makeai' }, token)).json();
+    assert.deepEqual(res, { state: 'ok', keys: { GEMINI_API_KEY: 'portal' } });
+    assert.deepEqual(asked, ['https://makeai-two.onrender.com/api/config-status']);
+  } finally { srv.close(); }
+});

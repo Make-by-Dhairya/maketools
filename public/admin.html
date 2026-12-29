@@ -43,9 +43,13 @@ try{var c=localStorage.getItem('make_theme');if(c==='dark'||(c!=='light'&&matchM
 <button>Add</button>
 </form>
 </section>
+<section id="sitesBox" hidden>
+<h2>Websites</h2>
+<div id="sites"></div>
+</section>
 <section id="promptBox" hidden>
 <h2>Setup prompt</h2>
-<select id="pick" aria-label="Site"></select>
+<small>The same prompt for every Make site.</small>
 <textarea id="prompt" readonly rows="12" aria-label="Prompt"></textarea>
 <button id="copy" type="button">Copy prompt</button>
 </section>
@@ -57,13 +61,13 @@ function say(t){$('msg').textContent=t}
 function call(path,body){
   return fetch(API+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:body&&JSON.stringify(body)})
   .then(function(r){return r.json().then(function(j){
-    if(!r.ok){if(r.status===401){$('keys').hidden=true;$('addBox').hidden=true;$('promptBox').hidden=true;$('login').hidden=false}throw new Error(j.error)}
+    if(!r.ok){if(r.status===401){$('keys').hidden=true;$('addBox').hidden=true;$('promptBox').hidden=true;$('sitesBox').hidden=true;$('login').hidden=false}throw new Error(j.error)}
     return j})});
 }
 function el(tag,text,parent){var e=document.createElement(tag);if(text)e.textContent=text;if(parent)parent.appendChild(e);return e}
 function draw(data){
   $('keys').textContent='';
-  fillPrompts(data);
+  $('prompt').value=PROMPT;$('promptBox').hidden=false;loadSites();
   Object.keys(data).forEach(function(site){
     var box=el('section','',$('keys'));el('h2',site,box);
     data[site].forEach(function(k){
@@ -79,27 +83,35 @@ function draw(data){
   });
   $('keys').hidden=false;$('addBox').hidden=false;$('login').hidden=true;
 }
-var SITES=['makeqr','makeai','maketransfer','makeconvert','makecompress'],latest={};
-function promptFor(site){
-  if(site==='makecompress')return 'MakeCompress is a static site with no server, so it must not read API keys: anything in the browser is public. Change nothing. If a feature ever needs a secret key, first propose a small server for it and wait for my OK.';
-  var names=(latest[site]||[]).map(function(k){return k.name});
-  return 'In this repo ('+site+'), read API keys set in the Make admin portal.\n\n'+
-  '- Source: Firestore document make_config/'+site+' in project makebytechd, using the Admin SDK only. Each field is KEY_NAME: {value, updatedAt}.\n'+
-  '- Keys: '+(names.length?names.join(', '):'none yet. Add the reader so later keys work by name')+'.\n'+
-  '- Fall back to the env var of the same name if the document or field is missing.\n'+
-  '- Refresh every 60 seconds and rebuild any client whose key changed.\n'+
-  '- Use the FIREBASE_SERVICE_ACCOUNT env var; set up the Admin SDK on the server if it is missing.\n'+
-  '- Never log keys or send them to the browser. Add no admin page and no Firestore rule for make_config.\n\n'+
-  'Run the build and tests, then show me the changes.';
+var PROMPT=`If this project uses an API key, connect it to the Make admin portal. If it uses none, or has no server, change nothing and tell me. Never put a key in browser code.
+
+1. Site name: makeqr, makeai, maketransfer, makeconvert, or this project's Make name.
+2. On the server, read keys from Firestore document make_config/SITE (project makebytechd) with the Admin SDK and the FIREBASE_SERVICE_ACCOUNT env var. Each field is KEY_NAME: {value, updatedAt}. Ignore fields starting with _.
+3. If a key is not there, fall back to the env var with the same name. Refresh every 60 seconds and rebuild any client whose key changed.
+4. Add GET /api/config-status. It reloads the keys (at most once every 10 seconds) and returns {"keys":{"KEY_NAME":"portal"}}, where each value is "portal", "env" or "missing". Never return or log any part of a key.
+5. Add no admin page and no Firestore rule for make_config.
+
+Run the build and tests, then show me the changes.`;
+function el2(tag,props,parent){var e=el(tag,'',parent);for(var p in props)e[p]=props[p];return e}
+function drawSites(list){
+  $('sites').textContent='';
+  list.forEach(function(x){
+    var f=el('form','',$('sites'));el('label',x.site,f);
+    var i=el2('input',{type:'url',value:x.url,placeholder:'https://make….onrender.com',required:true},f);i.setAttribute('aria-label',x.site+' server address');
+    el('button','Save',f);
+    var c=el2('button',{type:'button',textContent:'Check keys',className:'alt'},f);c.style.marginLeft='8px';
+    var out=el('small','',f);out.style.display='block';
+    f.onsubmit=function(e){e.preventDefault();call('/api/url',{site:x.site,url:i.value}).then(function(l){drawSites(l);say('Address saved')}).catch(function(err){say(err.message)})};
+    c.onclick=function(){out.textContent='Checking. A sleeping server takes about a minute.';
+      call('/api/ping',{site:x.site}).then(function(r){
+        var names=Object.keys(r.keys||{});
+        out.textContent=r.state==='unreachable'?'Could not reach the server.':r.state==='not-set-up'?'Not set up yet. Run the setup prompt in this site.':
+          names.length?names.map(function(n){return n+': '+{portal:'from portal',env:'from server env',missing:'missing'}[r.keys[n]]}).join(' · '):'Connected, but it reports no keys.';
+      }).catch(function(err){out.textContent=err.message})};
+  });
+  $('sitesBox').hidden=false;
 }
-function showPrompt(){$('prompt').value=promptFor($('pick').value)}
-function fillPrompts(data){
-  latest=data;var cur=$('pick').value;$('pick').textContent='';
-  SITES.concat(Object.keys(data).filter(function(s){return SITES.indexOf(s)<0})).forEach(function(s){el('option',s,$('pick'))});
-  if(cur)$('pick').value=cur;showPrompt();$('promptBox').hidden=false;
-}
-$('pick').onchange=showPrompt;
-$('copy').onclick=function(){navigator.clipboard.writeText($('prompt').value).then(function(){say('Prompt copied')},function(){$('prompt').select();say('Press and hold to copy')})};
+function loadSites(){return call('/api/sites').then(drawSites).catch(function(e){say(e.message)})}
 function send(body,done){say('Working...');return call('/api/keys',body).then(function(d){draw(d);say(done);return true}).catch(function(e){say(e.message)})}
 $('add').onsubmit=function(e){e.preventDefault();send({site:$('site').value.trim().toLowerCase(),name:$('name').value.trim().toUpperCase(),value:$('value').value},'Added').then(function(ok){if(ok)$('add').reset()})};
 $('login').onsubmit=function(e){
