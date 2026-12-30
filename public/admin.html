@@ -86,7 +86,7 @@ function draw(data){
 var PROMPT=`If this project uses an API key, connect it to the Make admin portal. If it uses none, or has no server, change nothing and tell me. Never put a key in browser code.
 
 1. Site name: makeqr, makeai, maketransfer, makeconvert, or this project's Make name.
-2. On the server, read keys from Firestore document make_config/SITE (project makebytechd) with the Admin SDK and the FIREBASE_SERVICE_ACCOUNT env var. Each field is KEY_NAME: {value, updatedAt}. Ignore fields starting with _.
+2. On the server, read keys from Firestore document make_config/<site name from step 1>, never the literal word SITE (project makebytechd) with the Admin SDK and the FIREBASE_SERVICE_ACCOUNT env var. Each field is KEY_NAME: {value, updatedAt}. Ignore fields starting with _.
 3. If a key is not there, fall back to the env var with the same name. Refresh every 60 seconds and rebuild any client whose key changed.
 4. Add GET /api/config-status. It reloads the keys (at most once every 10 seconds) and returns {"keys":{"KEY_NAME":"portal"}}, where each value is "portal", "env" or "missing". Never return or log any part of a key.
 5. Add no admin page and no Firestore rule for make_config.
