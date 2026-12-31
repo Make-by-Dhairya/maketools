@@ -45,6 +45,7 @@ try{var c=localStorage.getItem('make_theme');if(c==='dark'||(c!=='light'&&matchM
 </section>
 <section id="sitesBox" hidden>
 <h2>Websites</h2>
+<small>Server addresses. Sites set up with the prompt below pick up a change without a redeploy.</small>
 <div id="sites"></div>
 </section>
 <section id="promptBox" hidden>
@@ -83,13 +84,14 @@ function draw(data){
   });
   $('keys').hidden=false;$('addBox').hidden=false;$('login').hidden=true;
 }
-var PROMPT=`If this project uses an API key, connect it to the Make admin portal. If it uses none, or has no server, change nothing and tell me. Never put a key in browser code.
+var PROMPT=`If this project uses an API key, connect it to the Make admin portal. If it has no server, change nothing and tell me. If it uses no API key, do only step 6. Never put a key in browser code.
 
 1. Site name: makeqr, makeai, maketransfer, makeconvert, or this project's Make name.
 2. On the server, read keys from Firestore document make_config/<site name from step 1>, never the literal word SITE (project makebytechd) with the Admin SDK and the FIREBASE_SERVICE_ACCOUNT env var. Each field is KEY_NAME: {value, updatedAt}. Ignore fields starting with _.
 3. If a key is not there, fall back to the env var with the same name. Refresh every 60 seconds and rebuild any client whose key changed.
 4. Add GET /api/config-status. It reloads the keys (at most once every 10 seconds) and returns {"keys":{"KEY_NAME":"portal"}}, where each value is "portal", "env" or "missing". Never return or log any part of a key.
 5. Add no admin page and no Firestore rule for make_config.
+6. If browser code calls this project's Render server, get the address at runtime from https://maketools-api.onrender.com/api/site-url/<site name>, which returns {"url":"https://..."}. Never make the page wait for it: use the last saved or build-time address first, then refresh in the background and save it. Accept only https addresses on onrender.com, keep the current one if the lookup fails or is empty, and allow this host in any content security policy.
 
 Run the build and tests, then show me the changes.`;
 function el2(tag,props,parent){var e=el(tag,'',parent);for(var p in props)e[p]=props[p];return e}

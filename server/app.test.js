@@ -50,3 +50,17 @@ test('website address and key check', async () => {
     assert.deepEqual(asked, ['https://makeai-two.onrender.com/api/config-status']);
   } finally { srv.close(); }
 });
+
+test('public address lookup, and short passwords cannot change addresses', async () => {
+  const store = { list: async () => [], get: async () => ({}), set: async () => assert.fail('must not save') };
+  const srv = createApp({ password: 'short', origins: [], store }).listen(0);
+  const base = `http://127.0.0.1:${srv.address().port}`;
+  const post = (p, body, t) => fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${t}` }, body: JSON.stringify(body) });
+  try {
+    const r = await fetch(`${base}/api/site-url/makeai`);
+    assert.equal(r.headers.get('access-control-allow-origin'), '*');
+    assert.deepEqual(await r.json(), { url: 'https://makeai-api.onrender.com' });
+    const { token } = await (await post('/api/login', { password: 'short' })).json();
+    assert.equal((await post('/api/url', { site: 'makeai', url: 'https://makeai-two.onrender.com' }, token)).status, 403);
+  } finally { srv.close(); }
+});

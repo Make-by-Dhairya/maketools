@@ -27,6 +27,18 @@ export function createApp({ password, origins, store, now = Date.now, fetchImpl 
   const sessions = new Map();
   let fails = [];
   app.set('trust proxy', 1);
+  // Public: websites look up their own server address here. Addresses only, never keys.
+  let cache = null;
+  app.get('/api/site-url/:site', async (req, res) => {
+    res.set('Access-Control-Allow-Origin', '*');
+    try {
+      if (!cache || now() - cache.t > 60e3) cache = { t: now(), list: await sites() };
+      res.json({ url: cache.list.find((x) => x.site === req.params.site)?.url || '' });
+    } catch {
+      res.status(500).json({ error: 'Could not reach the database.' });
+    }
+  });
+
   app.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
     const o = req.headers.origin;
@@ -102,6 +114,8 @@ export function createApp({ password, origins, store, now = Date.now, fetchImpl 
   app.get('/api/sites', auth, wrap(async (req, res) => res.json(await sites())));
 
   app.post('/api/url', auth, wrap(async (req, res) => {
+    // Websites send sign-in tokens to these addresses, so a guessable password must not change them.
+    if (password.length < 12) return res.status(403).json({ error: 'Set an ADMIN_PASSWORD of 12+ characters in Render first.' });
     const { site, url } = req.body || {};
     let u;
     try { u = new URL(url); } catch { u = null; }
@@ -109,6 +123,7 @@ export function createApp({ password, origins, store, now = Date.now, fetchImpl 
       return res.status(400).json({ error: 'Use an https://make….onrender.com or https://make….web.app address.' });
     }
     await store.set(site, '_url', { value: u.origin, updatedAt: new Date(now()).toISOString() });
+    cache = null;
     res.json(await sites());
   }));
 
